@@ -1130,6 +1130,7 @@ function loginView(){
         <button type="button" class="pinbtn" data-act="showpass" aria-label="Show password" aria-pressed="false"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div></div>
       <p id="lgErr" class="lg-err" role="alert" hidden></p>
       <button class="btn primary block" type="submit">Sign in</button>
+      ${LOGIN.role==="resident"?`<button type="button" class="btn block" data-act="guest">Continue as guest</button>`:""}
     </form>
   </div></div>`;
 }
@@ -1990,6 +1991,7 @@ document.addEventListener("click",e=>{
   if(t.dataset.open){S.openRoute=t.dataset.open;S.tab=isAdmin()?"dash":"walks";save();render();window.scrollTo(0,0);return;}
   const a=t.dataset.act,id=t.dataset.id,h=id&&S.hazards.find(x=>x.id===id);
   switch(a){
+    case "guest":S.user="resident";S.tab=null;S.openRoute=null;S.sel=null;save();render();window.scrollTo(0,0);toast("Continuing as guest");return;
     case "showpass":{const i=$("#lgPass"),on=i.type==="password";i.type=on?"text":"password";t.setAttribute("aria-pressed",on);t.setAttribute("aria-label",on?"Hide password":"Show password");return;}
     case "login":S.user=t.dataset.role;S.tab=null;S.openRoute=null;S.sel=null;MV={x:0,y:0,w:1000};break;
     case "logout":S.user=null;S.tab=null;S.openRoute=null;P.playing=false;WALK=null;clearInterval(walkTimer);SNAP=null;toast("Logged out");break;
