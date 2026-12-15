@@ -2,7 +2,7 @@
 
 A prototype web app that helps people in a Malaysian township walk to the station more safely. It maps walking hazards found on recorded walks, compares the fastest route with the safest one, and lets residents report problems.
 
-> This is a design prototype. It runs entirely in the browser with sample data, and hazard detections on the recorded walk are set up for the demo rather than produced live.
+> This is a design prototype. It runs entirely in the browser with sample data, and hazard detections on the recorded walk are set up for the demo rather than produced live. It does not analyse new photos or videos: new photos ask you to choose the hazard, and new videos show a message instead of results.
 
 ## What it does
 
@@ -14,6 +14,10 @@ A prototype web app that helps people in a Malaysian township walk to the statio
 - **Snap a problem:** report a hazard with a photo and a location.
 - **Rewards, Safe Arrival and Walk Buddy:** points for walking, a way to let family know you arrived, and a live alert demo.
 - **Admin view:** a township map of every audited route, a review queue for findings, and an impact and agency scoreboard.
+
+## Walk score
+
+`100 × e^(−points ÷ 100)`, where each open danger is 22 points and each open warning is 9. No open hazards gives 100, and every repair raises the score.
 
 ## Run it
 

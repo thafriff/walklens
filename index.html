@@ -552,7 +552,7 @@ main.enter .bh .track i{transform-origin:left;animation:grow .8s var(--ease) .2s
 <script>
 (function(){
 "use strict";
-const KEY="walklens-demo-v5";
+const KEY="walklens-demo-v6";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -648,7 +648,10 @@ const rm=n=>"RM "+n.toLocaleString("en-MY");
 const isAdmin=()=>S.user==="admin";
 const route=id=>S.routes.find(r=>r.id===id);
 const hazOf=id=>S.hazards.filter(h=>h.route===id&&h.status!=="Rejected").sort((a,b)=>a.t-b.t);
-function scoreOf(id){let s=100;hazOf(id).forEach(h=>{if(h.status!=="Fixed")s-=h.sev==="danger"?22:9;});return Math.max(5,Math.min(100,s));}
+/* walk score: 100 with no open hazards. Each open danger takes away about 20% of what is left and each warning
+   about 9%, so every repair raises the score, even on a route with many hazards. */
+const walkScore=(danger,warn)=>Math.max(1,Math.round(100*Math.exp(-(danger*22+warn*9)/100)));
+function scoreOf(id){const o=hazOf(id).filter(h=>h.status!=="Fixed"),d=o.filter(h=>h.sev==="danger").length;return walkScore(d,o.length-d);}
 const tone=s=>s<50?["c-danger","Unsafe","var(--danger)"]:s<75?["c-warn","Needs work","var(--warn)"]:["c-ok","Good walk","var(--ok)"];
 const statusChip=st=>{const m={"Pending review":"c-neutral","Approved":"c-brand","Sent to council":"c-accent","In progress":"c-warn","Fixed":"c-ok","Rejected":"c-neutral"};
   const label=isAdmin()?st:st==="Pending review"?"Being checked":st==="Sent to council"?"Sent to agency":st;return `<span class="chip ${m[st]}">${esc(label)}</span>`;};
@@ -939,7 +942,7 @@ function boxAt(h,abs){
 const seekT=h=>{const k=TRACKS[h.id],r=route(h.route);return k?Math.max(0,k[0][0]-(r&&r.vstart||0)):Math.max(0,h.t-1);};
 function boxHTML(h,box){let x,y,w,hh;
   if(box){[x,y,w,hh]=box.map(v=>v*100);}else if(h.box){[x,y,w,hh]=h.box.map(v=>v*100);}else{const b=BOX[h.type];if(!b)return"";x=b[0]/6.4;y=b[1]/3.6;w=b[2]/6.4;hh=b[3]/3.6;}
-  return `<div class="aibox ${h.sev==="danger"?"":"w"} ${x+w>62?"r":""}" style="left:${x}%;top:${Math.max(y,6)}%;width:${w}%;height:${hh-(Math.max(y,6)-y)}%"><span>AI: ${esc(h.short)}${h.conf?` · ${h.conf}%`:""}</span></div>`;}
+  return `<div class="aibox ${h.sev==="danger"?"":"w"} ${x+w>62?"r":""}" style="left:${x}%;top:${Math.max(y,6)}%;width:${w}%;height:${hh-(Math.max(y,6)-y)}%"><span>AI: ${esc(h.short)}</span></div>`;}
 
 /* ---------- player ---------- */
 /* Our static host sends the whole video file and ignores requests for a part of it, so a browser
@@ -959,7 +962,7 @@ function playerHTML(r){
        ${hz.map(h=>`<button class="mark" data-seek="${seekT(h)}" style="left:${seekT(h)/r.dur*100}%;background:${hazColor(h)}" aria-label="Jump to ${esc(h.short)} at ${mmss(h.t)}"></button>`).join("")}</div>
      <span class="ptime" id="ptime">0:00 / ${mmss(r.dur)}</span></div>
    <div class="jumps">${hz.map((h,i)=>`<button class="btn sm" data-seek="${seekT(h)}"><span class="mono">${mmss(seekT(h))}</span> ${esc(h.short)}</button>`).join("")}</div>
-   <p class="faint">${r.real?"Real walking video, filmed on a Friday. Hazards and boxes come from an AI review of the video frames.":uploaded?"Your uploaded video. Boxes show where the AI spotted each problem.":(r.uploadedName?"The original video isn't stored on this phone, so a replay is shown.":"Replay of the walk. Boxes show where the AI spotted each problem.")}</p>
+   <p class="faint">${r.real?"Real walking video, filmed on a Friday. Hazards and boxes come from an AI review prepared before this demo.":uploaded?"Your uploaded video. Boxes show where the AI spotted each problem.":(r.uploadedName?"The original video isn't stored on this phone, so a replay is shown.":"Replay of the walk. Boxes show where the AI spotted each problem.")}</p>
   </div>`;
 }
 function activeAt(r,t){const abs=t+(r.vstart||0),hz=hazOf(r.id);
@@ -1333,7 +1336,7 @@ function pathInfo(edges){
   const fixes={done:all.filter(h=>h.status==="Fixed").length,doing:all.filter(h=>["Sent to council","In progress"].includes(h.status)).length};
   fixes.waiting=all.length-fixes.done-fixes.doing;
   return {edges,walkM,cost,mins,train,wait,hz,danger,alert,fixes,
-    score:walkM?Math.max(5,100-danger*22-warn*9):100,
+    score:walkM?walkScore(danger,warn):100,
     covered:walkM?Math.round(covered/walkM*100):100,
     routes:edges.filter(e=>!e.train).map(e=>e.route),
     via:edges.some(e=>e.train)?"Stay on the LRT to "+NODES.bbt:""};
@@ -1426,16 +1429,17 @@ function auditView(id){
   mapRatio=0.62;
   const k=1;
   return `<div><button class="btn sm ghost" data-act="back">← ${adm?"Dashboard":"Walks"}</button></div>
-  <div class="head"><div><h1>${esc(r.name)}</h1><p class="muted">${esc(r.from)} → ${esc(r.to)} · about ${r.len} m · recorded by ${esc(r.by)} · <span class="mono">${esc(r.video)}</span></p>${r.real?'<span class="chip c-accent">Real video · real AI findings</span>':""}</div>
+  <div class="head"><div><h1>${esc(r.name)}</h1><p class="muted">${esc(r.from)} → ${esc(r.to)} · about ${r.len} m · recorded by ${esc(r.by)} · <span class="mono">${esc(r.video)}</span></p>${r.real?'<span class="chip c-accent">Real video · AI review prepared earlier</span>':""}</div>
   <span style="display:flex;gap:10px;align-items:center"><span class="score ${t[0]}">${s}</span><span><strong>Walk score</strong><br><span class="chip ${t[0]}">${t[1]}</span></span></span></div>
   <div class="${adm?"grid2":"list"}">
    <section class="panel">${playerHTML(r)}</section>
    <section class="panel" style="display:flex;flex-direction:column;gap:10px"><h2>Route map</h2>${miniMap(r)}<p class="faint">${r.gps?"Pins placed automatically from GPS recorded during the walk.":"No GPS in this video, so the route was pinned by hand and hazards are placed along it by video time, so pins are approximate. Tap a number to jump the video there."}</p></section>
   </div>
+  <p class="faint"><strong>How the score works:</strong> 100 means no open hazards. Each open danger lowers it by about 20%, and each warning by about 9%. Every repair raises it.</p>
   <section class="panel"><h2>What the AI found</h2><p class="faint">${hz.length} hazard${hz.length===1?"":"s"}, in video order. Tap Watch to see the AI box on the video.</p>
   ${hz.length?hz.map((h,i)=>`<div class="hz"><span class="num" style="background:${hazColor(h)}">${i+1}</span><div>
     ${hImg(h)?`<img class="hz-img" src="${hImg(h)}" alt="Video still: ${esc(h.short)}" loading="lazy">`:""}
-    <div class="hz-top"><span class="mono faint">${mmss(h.t)}</span>${sevChip(h.sev)}${statusChip(h.status)}${h.conf?`<span class="faint">AI ${h.conf}% sure</span>`:""}</div>
+    <div class="hz-top"><span class="mono faint">${mmss(h.t)}</span>${sevChip(h.sev)}${statusChip(h.status)}</div>
     <strong>${esc(h.title)}</strong><div class="faint">Suggested fix: ${esc(h.fix)} · ${h.confirms} resident${h.confirms===1?"":"s"} confirmed</div>
     ${adm?"":`<p class="hz-status">${statusLine(h)}</p>${timelineHTML(h)}`}
     <div class="hz-actions">${h.snap?"":`<button class="btn sm" data-seek="${seekT(h)}">${ico.play} Watch</button>`}
@@ -1467,7 +1471,7 @@ function setPoint(p,name){const was=REC.mode;REC[REC.mode]=p;REC[REC.mode+"Name"
   if(S.tab==="navigate"&&S.nav.map){S.nav[S.nav.map]=name||placeName(p)||"Dropped pin";S.nav.map=false;REC={a:null,b:null,mode:"a",q:""};save();render();return;}
   if(REC.mode==="a"&&!REC.b)REC.mode="b";REC.q="";refreshPicker();const er=$("#recErr");if(er)er.hidden=true;}
 function recordView(){
-  return `<div><h1>Record a walk</h1><p class="muted">Walk your route with the camera facing ahead. The AI does the rest.</p></div>
+  return `<div><h1>Record a walk</h1><p class="muted">Walk your route with the camera facing ahead. The AI does the rest.</p><p class="note">This demo can open one prepared audit: the Klang Jaya walk. It can't analyse other videos yet.</p></div>
   <form id="recForm" class="list" novalidate>
     <div class="fcard"><h3>Video</h3>
       <div class="drop">${ico.video}<strong id="fileName">${pending?esc(pending.name):"Choose a walking video"}</strong><span class="faint">MP4 or MOV.</span>
@@ -1480,7 +1484,7 @@ function recordView(){
       <div id="picker" class="list" style="gap:8px">${pickerHTML()}</div></div>
     <div class="fcard"><h3>Notes <span class="faint">(optional)</span></h3><label for="note" style="position:absolute;left:-9999px">Notes</label><textarea id="note" maxlength="500" placeholder="Anything the AI should know, like when it's worst"></textarea><span class="faint" id="ncount" style="text-align:right">0/500</span></div>
     <p id="recErr" class="faint" style="color:var(--danger)" hidden></p>
-    <button class="btn primary block" type="submit">Send for AI audit</button>
+    <button class="btn primary block" type="submit">Open the audit</button>
     <div id="prog" class="fcard" hidden><div class="bar"><i id="pbar"></i></div><div class="steps" id="psteps"></div></div>
   </form>`;
 }
@@ -1668,7 +1672,7 @@ function walkView(){
   return `<div><button class="btn sm ghost" data-tab="navigate">← Navigate</button></div>
   <section class="walkhead"><span class="chip ${WALK.kind==="fastest"?"c-brand":"c-ok"}">${WALK.kind==="fastest"?"Fastest":"Safest"} route</span><h1>Walking to ${esc(WALK.to)}</h1>
    <div class="bar"><i id="wBar"></i></div></section>
-  <section class="wmapbox">${walkMapHTML()}<span class="m-badge">Live position</span></section>
+  <section class="wmapbox">${walkMapHTML()}<span class="m-badge">Demo walk, not live GPS</span></section>
   <div id="wAlert" class="walert" role="alert" hidden></div>
   <div class="wstats"><div class="kpi"><div class="n mono" id="wTime">0:00</div><div class="l">Time</div></div><div class="kpi"><div class="n mono"><span id="wDist">0</span> m</div><div class="l">of ${WALK.p.walkM} m</div></div>
    <div class="kpi"><div class="n mono" id="wSteps">0</div><div class="l">Steps (estimate)</div></div><div class="kpi"><div class="n mono" id="wKcal">0</div><div class="l">kcal (estimate)</div></div></div>
@@ -1727,17 +1731,15 @@ const SNAP_CLASSES=[
 const SNAP_SAMPLES=[{img:"media/frames/t5.jpg",type:"drain",at:["r1",5]},{img:"media/frames/t33.jpg",type:"crossing",at:["r1",33]},{img:"media/frames/t114.jpg",type:"blocked",at:["r2",11]}];
 let SNAP=null;
 /* classifyPhoto: the one place the photo is "understood".
-   Demo version: picks a hazard class from the sample it was given, or from a hash of the file name and
-   size, so the same photo always gets the same answer. Nothing leaves the browser.
-   Real version: send the image to the Gemini vision API (generateContent with the image as inline data)
-   from a small server that holds the API key, with a prompt like "Identify the main pedestrian hazard in
-   this photo. Reply as JSON: {type, label, severity, suggested_fix, confidence}", using a response schema,
-   then map the type to the agency with agencyFor(). The key must never be in this page. */
+   Demo version: only the three sample photos have a prepared answer. Any other photo returns null, and the
+   person says what the problem is. The app never guesses. Nothing leaves the browser.
+   Real version: send the image to a vision API from a small server that holds the key. The reply must be
+   allowed to say that there is no hazard. The key must never be in this page. */
 function classifyPhoto(input){
   return new Promise(res=>setTimeout(()=>{
-    const c=SNAP_CLASSES.find(x=>x.type===input.hint)||SNAP_CLASSES[hash(input.name+input.size)%SNAP_CLASSES.length];
-    res({...c,agency:agencyFor(c.type),conf:80+hash(input.name)%15});
-  },1200));
+    const c=input.hint&&SNAP_CLASSES.find(x=>x.type===input.hint);
+    res(c?{...c,agency:agencyFor(c.type)}:null);
+  },input.hint?1200:300));
 }
 /* shrink a photo so the demo can keep it in browser storage */
 function shrinkPhoto(file){
@@ -1748,19 +1750,22 @@ function shrinkPhoto(file){
 function runSnap(img,meta,pos){
   const at=pos||YOU.slice(),near=nearestWalk(at);
   SNAP={img,stage:"checking",pos:at,posName:pos?null:"My current location",choice:near?near.r.id:null,q:""};render();
-  classifyPhoto(meta).then(r=>{if(!SNAP)return;SNAP.stage="result";SNAP.result=r;render();});
+  classifyPhoto(meta).then(r=>{if(!SNAP)return;SNAP.stage=r?"result":"pick";SNAP.result=r;render();});
 }
 function snapView(){
   const back="";
-  if(!SNAP)return `${back}<div><h1>Snap a problem</h1><p class="muted">Take a photo of something unsafe on your walk. The AI says what it is, who is likely responsible and drafts the report for you.</p></div>
+  if(!SNAP)return `${back}<div><h1>Snap a problem</h1><p class="muted">Take a photo of something unsafe on your walk. WalkLens shows who is likely responsible and drafts the report for you. In this demo, AI results are prepared for the sample photos only.</p></div>
     <section class="panel snap-drop"><label class="btn primary" for="snapFile">${ico.video.replace(/var\(--brand\)/g,"currentColor").replace('width="34" height="34"','width="18" height="18"')} Take or choose a photo<input id="snapFile" type="file" accept="image/*" capture="environment" hidden></label>
       <p class="faint">No photo handy? Try a sample from the Klang Jaya walk.</p>
       <div class="snap-samples">${SNAP_SAMPLES.map((x,i)=>`<button class="snap-sample" data-snapsample="${i}" aria-label="Use sample photo ${i+1}"><img src="${x.img}" alt=""></button>`).join("")}</div></section>
     <p class="faint">Don't photograph people's faces up close.</p>`;
   if(SNAP.stage==="checking")return `${back}<section class="panel snap-res"><img class="snap-img" src="${SNAP.img}" alt="Your photo"><p><strong>Checking the photo…</strong></p><div class="bar"><i class="indet"></i></div></section>`;
+  if(SNAP.stage==="pick")return `${back}<section class="panel snap-res"><img class="snap-img" src="${SNAP.img}" alt="Your photo">
+    <h2>What's the problem?</h2><p class="muted">This demo can't analyse new photos yet, so it won't guess. Choose what you see.</p>
+    <div class="list" style="gap:8px">${SNAP_CLASSES.map((c,i)=>`<button class="btn block" data-snappick="${i}">${esc(c.label)}</button>`).join("")}<button class="btn block ghost" data-snappick="none">No hazard here</button></div></section>`;
   const r=SNAP.result;
   return `${back}<section class="panel snap-res"><img class="snap-img" src="${SNAP.img}" alt="Your photo">
-    <div class="hz-top"><span class="chip c-accent">AI result</span>${sevChip(r.sev)}<span class="faint">${r.conf}% sure</span></div>
+    <div class="hz-top"><span class="chip c-accent">${r.manual?"Chosen by you":"Example AI result"}</span>${sevChip(r.sev)}</div>
     <h2>${esc(r.label)}, ${r.sev==="danger"?"high danger":"needs work"}</h2>
     <dl class="snapdl"><div><dt>Likely responsible</dt><dd>${esc(r.agency)} <span class="est">estimate</span></dd></div><div><dt>Suggested fix</dt><dd>${esc(r.fix)}</dd></div></dl></section>
   <form id="snapForm" class="fcard" novalidate><h3>Your report</h3><p class="faint">Check it, then send. You can edit anything.</p>
@@ -1794,7 +1799,7 @@ function sendSnap(){
   if(!SNAP.choice){const e=$("#snapErr");e.textContent="Choose the walk it's on, or pin it on the map.";e.hidden=false;return;}
   /* on a chosen walk the photo sits at the closest point of that walk to where it was taken */
   const w=SNAP.choice==="pin"?null:projectOnRoute(route(SNAP.choice),SNAP.pos);
-  const h={id:"s"+Date.now(),route:w?w.r.id:null,t:w?Math.round(w.f*w.r.dur):null,pos:w?w.pt.map(Math.round):SNAP.pos.slice(),type:r.type,short:r.label.split(",")[0],title,sev:r.sev,fix:r.fix,cost:r.cost,walkers:200,confirms:0,conf:r.conf,
+  const h={id:"s"+Date.now(),route:w?w.r.id:null,t:w?Math.round(w.f*w.r.dur):null,pos:w?w.pt.map(Math.round):SNAP.pos.slice(),type:r.type,short:r.label.split(",")[0],title,sev:r.sev,fix:r.fix,cost:r.cost,walkers:200,confirms:0,
     status:"Pending review",reported:isoDay(0),snap:true,photo:SNAP.img,note:$("#snapNote").value.trim(),agency:r.agency};
   fillHazard(h);S.hazards.push(h);S.follow.push(h.id);addPoints(5,"Sent a photo report");
   notify(`Your report "${title}" was sent. The township team will check it, and you'll hear when it moves.`);
@@ -1893,7 +1898,7 @@ function runPrebuild(){
 }
 function preView(){
   const pins=pbPins(),score=Math.max(20,100-pins.length*9),t=tone(score);
-  return `<div><h1>Pre-build audit</h1><p class="muted">Test a township plan before it's built. AI residents walk from home to the station on the plan and flag problems while they're still cheap to fix.</p></div>
+  return `<div><h1>Pre-build audit ${SAMPLE}</h1><p class="muted">Test a township plan before it's built. AI residents walk from home to the station on the plan and flag problems while they're still cheap to fix. This demo uses a sample plan and prepared results.</p></div>
   <div class="pb-wrap"><section class="panel pb-ctl">
     <div class="field"><span class="flabel">Township plan</span><div class="dd-static">Precinct 3 masterplan (Rev C)</div></div>
     <div class="field"><span class="flabel">AI residents</span><div class="modes">${PB_PERSONAS.map(p=>`<button class="mchip" data-pbp="${p.id}" aria-pressed="${PB.chosen.includes(p.id)}" ${PB.state==="running"?"disabled":""}><i class="pbdot" style="background:${p.color}"></i>${p.name}</button>`).join("")}</div></div>
@@ -1907,45 +1912,27 @@ function preView(){
      ${pins.map((x,i)=>`<tr><td class="n"><span class="num" style="background:${x.color}">${i+1}</span></td><td><strong>${esc(x.who)}</strong></td><td>${esc(x.issue)}</td><td>${esc(x.fix)}</td></tr>`).join("")}</tbody></table></section>`:""}`;
 }
 
-/* ---------- simulated AI pipeline ---------- */
-function makePts(a,b,R){
-  const pts=[a];for(let i=1;i<5;i++){const f=i/5;pts.push([a[0]+(b[0]-a[0])*f+(R()-.5)*50,a[1]+(b[1]-a[1])*f+(R()-.5)*50]);}pts.push(b);
-  return pts.map(p=>[Math.round(p[0]),Math.round(p[1])]);
-}
+/* ---------- opening the prepared audit ---------- */
+/* Live analysis is not connected. An unknown video gets this message, never made-up hazards. */
+const NOT_YET="This demo can't analyse new videos yet, so no hazards were checked or found. Use the Klang Jaya walk video to see a full audit.";
 function runAnalysis(){
   const name=($("#rname").value||"").trim(),err=$("#recErr");
   const fail=m=>{err.textContent=m;err.hidden=false;};
   if(!pending)return fail("Choose a video or use the sample video first.");
+  if(!pending.real)return fail(NOT_YET);
   if(!name)return fail("Give the route a name, like Station to mosque.");
   if(!REC.a||!REC.b)return fail("Set both the start (A) and the end (B) on the map.");
   if(Math.hypot(REC.a[0]-REC.b[0],REC.a[1]-REC.b[1])<30)return fail("Start and end are too close together. Move one of the pins.");
-  const gsrc=document.querySelector('input[name=gsrc]:checked').value;
-  const from=ptLabel(REC.a,REC.aName),to=ptLabel(REC.b,REC.bName),A=REC.a,B=REC.b;
   err.hidden=true;
-  const steps=["Reading video frames","Matching frames to GPS points","Detecting walkways, crossings, kerbs and shade","Drawing boxes around each problem","Scoring the route and writing fixes"];
+  const steps=["Recognising the walk","Loading the audit prepared earlier","Placing 13 hazards on the map"];
   $("#prog").hidden=false;$('#recForm button[type=submit]').disabled=true;
   let i=0;const draw=()=>{$("#psteps").innerHTML=steps.map((s,k)=>`<div class="step ${k<i?"done":k===i?"on":""}">${k<i?"✓":k===i?"•":"○"} ${s}</div>`).join("");$("#pbar").style.width=(i/steps.length*100)+"%";};
   draw();
-  const getDur=new Promise(res=>{if(!pending.url)return res(null);const v=document.createElement("video");v.preload="metadata";v.onloadedmetadata=()=>res(isFinite(v.duration)?v.duration:null);v.onerror=()=>res(null);v.src=pending.url;setTimeout(()=>res(null),2500);});
-  const tick=setInterval(()=>{i++;draw();if(i>=steps.length){clearInterval(tick);getDur.then(d=>finish(name,from,to,gsrc,d,A,B));}},650);
+  const tick=setInterval(()=>{i++;draw();if(i>=steps.length){clearInterval(tick);finish(name);}},650);
 }
-function finish(name,from,to,gsrc,realDur,A,B){
-  /* demo: the real Klang Jaya video opens its real audit (both routes, 13 checked findings, real map) */
-  if(pending&&(pending.real||realDur&&Math.abs(realDur-180)<3)){
-    notify(`AI audit ready for "${name}": 13 hazards found on 2 routes and pinned on the map.`);
-    pending=null;REC={a:null,b:null,mode:"a",q:""};S.tab="walks";S.openRoute="r1";P.route=null;save();render();window.scrollTo(0,0);toast("AI audit complete: 13 hazards found");return;}
-  const id="r"+Date.now(),R=rand(hash(id));
-  const dur=realDur?Math.max(8,Math.round(realDur)):150+Math.round(R()*120);
-  const pts=makePts(A,B,R);
-  let len=0;for(let k=1;k<pts.length;k++)len+=Math.hypot(pts[k][0]-pts[k-1][0],pts[k][1]-pts[k-1][1]);len=Math.round(len*1.15/10)*10;
-  const pool=LIB.slice().sort(()=>R()-.5).slice(0,2+Math.floor(R()*3));
-  S.routes.unshift({id,name,from,to,len,mins:Math.max(2,Math.round(len/75)),by:"Aiman Zulkifli",mine:true,video:pending.name,uploadedName:!!pending.url,dur,friday:to==="Mosque",gps:gsrc==="gps",pts});REC={a:null,b:null,mode:"a",q:""};
-  if(pending.url)VIDEOS[id]=pending.url;
-  pool.forEach((h,k)=>S.hazards.push({id:"h"+Date.now()+k,route:id,t:Math.round(dur*(k+1)/(pool.length+1)),...h,walkers:100+Math.round(R()*400),confirms:0,conf:78+Math.round(R()*18),status:"Pending review",reported:isoDay(0)}));
-  S.hazards.forEach(fillHazard);
-  S.users[0].walks++;
-  notify(`AI audit ready for "${name}": ${pool.length} hazards found and pinned on the map. The township team will review them.`);
-  pending=null;S.tab="walks";S.openRoute=id;P.route=null;save();render();window.scrollTo(0,0);toast("AI audit complete");
+function finish(name){
+  notify(`Example audit opened for "${name}": 13 hazards on 2 routes, pinned on the map.`);
+  pending=null;REC={a:null,b:null,mode:"a",q:""};S.tab="walks";S.openRoute="r1";P.route=null;save();render();window.scrollTo(0,0);toast("Example audit: 13 hazards");
 }
 
 /* ---------- events ---------- */
@@ -1961,7 +1948,7 @@ document.addEventListener("click",e=>{
   const zi=e.target.closest(ZOOM_SEL);if(zi){openZoom(zi.currentSrc||zi.src,zi.alt);return;}
   const mapHit=e.target.closest("#mapsvg");
   if(mapHit&&dragMoved){dragMoved=false;return;}
-  const t=e.target.closest("[data-tab],[data-open],[data-sample],[data-mode],[data-pinfield],[data-arrive],[data-startwalk],[data-feed],[data-pbp],[data-snapwalk],[data-redeem],[data-buddy],[data-snapsample],[data-react],[data-cmt],[data-follow],[data-act],[data-seek],[data-watch],[data-pin],[data-cluster],[data-rsel],[data-layer],[data-place],[data-pmode],[data-geo],#pp");if(!t)return;
+  const t=e.target.closest("[data-tab],[data-open],[data-sample],[data-mode],[data-pinfield],[data-arrive],[data-startwalk],[data-feed],[data-pbp],[data-snapwalk],[data-redeem],[data-buddy],[data-snapsample],[data-snappick],[data-react],[data-cmt],[data-follow],[data-act],[data-seek],[data-watch],[data-pin],[data-cluster],[data-rsel],[data-layer],[data-place],[data-pmode],[data-geo],#pp");if(!t)return;
   if(t.id==="pp"){setPlaying(!P.playing);return;}
   if(t.dataset.pmode){REC.mode=t.dataset.pmode;refreshPicker();return;}
   if(t.dataset.geo){pickGeo(t);return;}
@@ -1975,6 +1962,8 @@ document.addEventListener("click",e=>{
   if(t.dataset.snapwalk){keepSnapDraft();SNAP.choice=t.dataset.snapwalk;SNAP.pinning=false;render();return;}
   if(t.dataset.redeem){redeem(t.dataset.redeem);save();render();return;}
   if(t.dataset.buddy){const b=S.buddy,i=b.indexOf(t.dataset.buddy);if(i>=0)b.splice(i,1);else{b.push(t.dataset.buddy);toast("You've joined. Meet at the station exit 5 minutes before.");}save();render();return;}
+  if(t.dataset.snappick){if(!SNAP)return;if(t.dataset.snappick==="none"){SNAP=null;render();toast("No hazard, so nothing was sent");return;}
+    const c=SNAP_CLASSES[+t.dataset.snappick];SNAP.result={...c,agency:agencyFor(c.type),manual:true};SNAP.stage="result";render();window.scrollTo(0,0);return;}
   if(t.dataset.snapsample){const x=SNAP_SAMPLES[+t.dataset.snapsample];runSnap(x.img,{hint:x.type,name:x.img,size:0},hxy({route:x.at[0],t:x.at[1]}).map(Math.round));return;}
   if(t.dataset.feed){S.feedFilter=t.dataset.feed;save();render();return;}
   if(t.dataset.react){react(t.dataset.react,t.dataset.id);save();render();return;}
@@ -2027,8 +2016,9 @@ document.addEventListener("click",e=>{
 document.addEventListener("change",e=>{
   const el=e.target;
   if(el.id==="vid"&&el.files[0]){const f=el.files[0];pending={name:f.name,url:URL.createObjectURL(f)};$("#fileName").textContent=f.name;$("#recErr").hidden=true;
-    /* the real Klang Jaya walk is 3:00 long; recognise it so the audit shows the real findings */
-    {const pv=pending,tv=document.createElement("video");tv.preload="metadata";tv.onloadedmetadata=()=>{if(isFinite(tv.duration)&&Math.abs(tv.duration-180)<3&&pending===pv){pv.real=true;$("#fileName").textContent=f.name+" (recognised: the Klang Jaya walk)";toast("Recognised the Klang Jaya walk");}};tv.src=pv.url;}
+    /* only the exact Klang Jaya file has a prepared audit */
+    if(f.size===10570800){pending.real=true;$("#fileName").textContent=f.name+" (recognised: the Klang Jaya walk)";toast("Recognised the Klang Jaya walk");}
+    else{const e2=$("#recErr");e2.textContent=NOT_YET;e2.hidden=false;return;}
     if($("#g1").checked&&!REC.a){REC.a=YOU.slice();REC.aName="My current location";REC.mode="b";refreshPicker();toast("Start read from GPS. Confirm the end point on the map.");}return;}
   if(el.name==="gsrc"){toast(el.value==="gps"?"Start and end will come from the video's GPS":"Tap the map to pin the start and end");return;}
   if(el.id==="pseek"){seek(+el.value);return;}
